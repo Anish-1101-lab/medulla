@@ -1,0 +1,13 @@
+google-genai
+openai
+sqlalchemy
+python-dotenv
+anytree
+dill
+pyyaml
+matplotlib
+pandas
+psycopg2-binary
+pydarshan
+seaborn
+mrkdwn-analysis

@@ -1,3 +1,6 @@
+import logging
+logging.basicConfig(level=logging.INFO)
+
 import chat
 from markdown_to_tree import root
 
@@ -109,7 +112,7 @@ for pre, _, node in RenderTree(root):
 
 from chat import completions
 print("Completions: ", completions)
-breakpoint()
+print("Report generation complete.")
 
 import dill
 import time

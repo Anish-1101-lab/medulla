@@ -1,3 +1,4 @@
+import logging
 import time
 from dataclasses import dataclass, field
 import nerves
@@ -42,8 +43,7 @@ class Chat:
 
             #time.sleep(delay) #i dont think i need a delay
 
-        breakpoint()
-        print(f"Model couldn't fix output after {max_runs}, probably never going to get it.")
+        logging.warning(f"Model couldn't fix output after {max_runs} retries. Giving up.")
         return None
 
     def check_flags(self, flags, max_retries = 10):
@@ -55,12 +55,12 @@ class Chat:
             flagged = self.parse_output_text(text)
             if flagged == None:
                 continue
-            #breakpoint()
+            #logging.debug("breakpoint reached: check_flags flagged")
             if len(flagged) > 0: print("FLAGGED: ", flagged)
             assert flagged.keys() <= flags.keys()
             #more error checking?
             return flagged
-        breakpoint()
+        logging.warning("check_flags failed after max retries.")
         return None
 
     def add_user_msg(self, text: str):
@@ -102,8 +102,7 @@ class Chat:
         main_response = response.candidates[0].content
         self.messages.append(main_response)
         if not hasattr(response, 'text'):
-            print("For some reason the model didn't return visible text, maybe it spent all of its tokens on thinking tokens? Or could be malformed function call. Returning empty string.")
-            breakpoint()
+            logging.warning("Model didn't return visible text — possibly spent all tokens on thinking or malformed function call. Returning empty string.")
             return ""
         return response.text
 
@@ -113,7 +112,7 @@ class Chat:
             json_output = json.loads(cleaned_text)
         except json.JSONDecodeError as parse_err:
             if self.breakpoint_on_failure:
-                breakpoint()
+                logging.debug("breakpoint reached: parse_output_text JSON decode failure")
             user_prompt = prompts.json_parse_err.format(parse_err=parse_err, cleaned_text=cleaned_text)
             print(f"JSON Parsing failed: {user_prompt}") #log
             self.add_user_msg(user_prompt)
@@ -163,8 +162,6 @@ def create_chat(sys_prompt: str, user_prompt, breakpoint_on_failure: bool = Fals
     chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure, fact_list_from_output=fact_list_from_output)
     if user_prompt is not None:
         chat.add_user_msg(user_prompt)
-    #print(chat.messages)
-    #breakpoint()
     return chat
 
 
