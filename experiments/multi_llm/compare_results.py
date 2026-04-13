@@ -18,10 +18,6 @@ import logging
 import os
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -105,6 +101,11 @@ def main():
     metrics_names = ["precision", "recall", "f1"]
     models_present = [m for m in MODELS if m in all_model_scores]
     n_models = len(models_present)
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
 
     fig, axes = plt.subplots(1, len(CATEGORIES), figsize=(5 * len(CATEGORIES), 5), sharey=True)
     if len(CATEGORIES) == 1:

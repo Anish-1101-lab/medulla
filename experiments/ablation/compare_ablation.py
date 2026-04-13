@@ -17,10 +17,6 @@ import logging
 import os
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -103,6 +99,11 @@ def main():
     n_conditions = len(conditions_present)
     metrics_names = ["precision", "recall", "f1"]
     colors = ["#4A90D9", "#E57373"][:n_conditions]
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
 
     fig, axes = plt.subplots(1, len(CATEGORIES), figsize=(5 * len(CATEGORIES), 5), sharey=True)
     if len(CATEGORIES) == 1:

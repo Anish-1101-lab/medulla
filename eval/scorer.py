@@ -19,10 +19,6 @@ import logging
 import os
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -212,6 +208,11 @@ def main():
         metrics_data["precision"].append(prec)
         metrics_data["recall"].append(rec)
         metrics_data["f1"].append(f1)
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
 
     fig, axes = plt.subplots(1, 4, figsize=(16, 4), sharey=True)
     cat_labels = [c.replace("_", "\n").title() for c in categories]

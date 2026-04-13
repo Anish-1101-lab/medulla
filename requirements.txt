@@ -10,4 +10,5 @@ pandas
 psycopg2-binary
 pydarshan
 seaborn
+numpy
 mrkdwn-analysis
