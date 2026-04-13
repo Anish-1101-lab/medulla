@@ -8,7 +8,25 @@ def get_db_path():
 from sqlalchemy import create_engine, text
 import yaml
 
-engine = create_engine(get_db_path(), echo=True, future=True)
+_db_path = get_db_path()
+
+def _create_engine_for_path(db_path):
+    """Create a SQLAlchemy engine with appropriate settings for the given DB path."""
+    if db_path.startswith("postgresql://") or db_path.startswith("postgres://"):
+        return create_engine(db_path, echo=True, future=True,
+                             connect_args={"options": "-c statement_timeout=30000"})
+    else:
+        return create_engine(db_path, echo=True, future=True)
+
+engine = _create_engine_for_path(_db_path)
+
+def reinit_engine(db_path: str):
+    """Reinitialize the global SQLAlchemy engine to point to a new database.
+    Used by the TraceBench runner to switch between trace databases."""
+    global engine, _db_path
+    _db_path = db_path
+    os.environ["DB_PATH"] = db_path
+    engine = _create_engine_for_path(db_path)
 
 def sql_query(query: str):
     try:
@@ -34,6 +52,11 @@ def sql_query(query: str):
         return {"output": result}
 
 from descriptions import get_schema
+
+def get_schema_text(name: str) -> str:
+    """Wrapper for get_schema that returns a string (for OpenAI tool dispatch)."""
+    return get_schema(name)
+
 agent_tools = [sql_query, get_schema]
 
 

@@ -7,12 +7,76 @@ import json
 import re
 from google import genai
 from google.genai import types
+import openai
 
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GOOGLE_API_KEY"))
+
+# --- Model backend setup ---
+_model_backend = os.getenv("MODEL_BACKEND", "gemini").lower()
+
+# Gemini client (initialized lazily if needed)
+_gemini_client = None
+def _get_gemini_client():
+    global _gemini_client
+    if _gemini_client is None:
+        _gemini_client = genai.Client(api_key=os.getenv("GOOGLE_API_KEY"))
+    return _gemini_client
+
+# OpenAI client (initialized lazily if needed)
+_openai_client = None
+def _get_openai_client():
+    global _openai_client
+    if _openai_client is None:
+        _openai_client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    return _openai_client
+
+
+# OpenAI tool schemas for the two agent tools
+OPENAI_TOOL_SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "sql_query",
+            "description": "Run a SQL query against the database and return results as a list of dicts. Returns {'output': [...]} on success or {'error': '...'} on failure.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The SQL query to execute."
+                    }
+                },
+                "required": ["query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_schema",
+            "description": "Get the expert schema description for a given table. Valid table names: posix, mpiio, stdio, lustre.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "The table name to get the schema for (e.g. 'posix', 'mpiio', 'stdio', 'lustre')."
+                    }
+                },
+                "required": ["name"]
+            }
+        }
+    }
+]
+
+# Map tool names to functions for OpenAI tool dispatch
+_TOOL_DISPATCH = {
+    "sql_query": lambda args: nerves.sql_query(args["query"]),
+    "get_schema": lambda args: nerves.get_schema_text(args["name"]),
+}
 
 
 completions = 0
@@ -20,9 +84,18 @@ completions = 0
 class Chat:
     messages: list = field(default_factory=list)
     breakpoint_on_failure: bool = False
+    model_backend: str = field(default=None)
+    validate: bool = True
+
+    # For OpenAI: separate message history in OpenAI chat format
+    _openai_messages: list = field(default_factory=list, repr=False)
 
     #function to get list of facts, if pattern_detected behaviour is on then you need to change it to lambda x: x['analysis']
     fact_list_from_output: callable = field(default=lambda x: x)
+
+    def __post_init__(self):
+        if self.model_backend is None:
+            self.model_backend = _model_backend
 
     #retries run if queries/output fails or other parsing failure
     #max number of retries is max_runs
@@ -64,18 +137,27 @@ class Chat:
         return None
 
     def add_user_msg(self, text: str):
-        #refer to the confusing genai api docs
-        mytextpart = types.Part.from_text(text=text)
-        content = types.Content(
-            role="user", #if you want to add a system message, change to system (but i don't need that)
-            parts=[mytextpart]
-        )
         assert text != None and text != ''
-        self.messages.append(content)
+        if self.model_backend == "openai":
+            self._openai_messages.append({"role": "user", "content": text})
+        else:
+            #refer to the confusing genai api docs
+            mytextpart = types.Part.from_text(text=text)
+            content = types.Content(
+                role="user", #if you want to add a system message, change to system (but i don't need that)
+                parts=[mytextpart]
+            )
+            self.messages.append(content)
 
     def run_once(self) -> str:
+        if self.model_backend == "openai":
+            return self._run_once_openai()
+        else:
+            return self._run_once_gemini()
+
+    def _run_once_gemini(self) -> str:
         try:
-            response = client.models.generate_content(
+            response = _get_gemini_client().models.generate_content(
                 model=os.getenv("GEMINI_MODEL"),    # e.g., "gemini-1.5-pro"
                 contents=self.messages[1:] if len(self.messages[1:]) > 0 else None,
                 config=types.GenerateContentConfig(
@@ -105,6 +187,66 @@ class Chat:
             logging.warning("Model didn't return visible text — possibly spent all tokens on thinking or malformed function call. Returning empty string.")
             return ""
         return response.text
+
+    def _run_once_openai(self) -> str:
+        """Run one OpenAI chat completion, handling tool calls in a loop."""
+        client = _get_openai_client()
+        model_name = os.getenv("MODEL_NAME", "gpt-4o")
+
+        max_tool_rounds = 15  # match Gemini's maximum_remote_calls
+
+        for _ in range(max_tool_rounds):
+            try:
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=self._openai_messages,
+                    tools=OPENAI_TOOL_SCHEMAS,
+                    tool_choice="auto",
+                    max_tokens=8096,
+                )
+            except Exception as e:
+                print(f"Error running OpenAI completion: {e}")
+                print("Waiting 2 seconds then rerunning.")
+                time.sleep(2)
+                return ""
+
+            global completions
+            completions += 1
+
+            choice = response.choices[0]
+            message = choice.message
+
+            # Append the assistant message to history
+            self._openai_messages.append(message.model_dump())
+
+            # If there are tool calls, execute them and continue
+            if message.tool_calls:
+                for tool_call in message.tool_calls:
+                    fn_name = tool_call.function.name
+                    fn_args = json.loads(tool_call.function.arguments)
+
+                    if fn_name in _TOOL_DISPATCH:
+                        result = _TOOL_DISPATCH[fn_name](fn_args)
+                    else:
+                        result = {"error": f"Unknown tool: {fn_name}"}
+
+                    # Append tool result to message history
+                    self._openai_messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": json.dumps(result) if not isinstance(result, str) else result,
+                    })
+                continue  # loop to get next response after tool results
+
+            # No tool calls — return the text content
+            if message.content:
+                return message.content
+            else:
+                logging.warning("OpenAI model returned no content and no tool calls.")
+                return ""
+
+        logging.warning("OpenAI tool call loop exceeded max rounds.")
+        return ""
 
     def parse_output_text(self, response_text):
         cleaned_text = cleanup_response_text(response_text) #removes <json> etc.
@@ -150,16 +292,30 @@ class Chat:
         if parsed_response is None:
             return None
 
+        if not self.validate:
+            return parsed_response
+
         for fact in self.fact_list_from_output(parsed_response):
             if self.validate_fact(fact) is False:
                 return None
 
         return parsed_response
 
-def create_chat(sys_prompt: str, user_prompt, breakpoint_on_failure: bool = False, fact_list_from_output: bool = lambda x: x) -> Chat:
-    messages = [sys_prompt]
+def create_chat(sys_prompt: str, user_prompt, breakpoint_on_failure: bool = False, fact_list_from_output: bool = lambda x: x, model_backend: str = None, validate: bool = True) -> Chat:
+    """Create a Chat instance. model_backend overrides the env variable if provided."""
+    backend = model_backend if model_backend is not None else _model_backend
 
-    chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure, fact_list_from_output=fact_list_from_output)
+    if backend == "openai":
+        messages = []  # OpenAI doesn't use the Gemini message format
+        chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure,
+                     fact_list_from_output=fact_list_from_output, model_backend=backend, validate=validate)
+        # Set system prompt in OpenAI format
+        chat._openai_messages = [{"role": "system", "content": sys_prompt}]
+    else:
+        messages = [sys_prompt]
+        chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure,
+                     fact_list_from_output=fact_list_from_output, model_backend=backend, validate=validate)
+
     if user_prompt is not None:
         chat.add_user_msg(user_prompt)
     return chat
