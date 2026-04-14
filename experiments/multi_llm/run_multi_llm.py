@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 MODEL_CONFIGS = {
     "gemini": {
         "model_backend": "gemini",
-        "model_name": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+        "model_name": os.getenv("GEMINI_MODEL", "gemini-2.0-flash-lite-preview-02-05"),
     },
     "gpt-4o": {
         "model_backend": "openai",
@@ -36,6 +36,30 @@ MODEL_CONFIGS = {
     "gpt-4o-mini": {
         "model_backend": "openai",
         "model_name": "gpt-4o-mini",
+    },
+    "llama-3-8b": {
+        "model_backend": "huggingface",
+        "model_name": "meta-llama/Meta-Llama-3-8B-Instruct",
+    },
+    "llama-3-70b": {
+        "model_backend": "huggingface",
+        "model_name": "meta-llama/Meta-Llama-3-70B-Instruct",
+    },
+    "mistral-7b": {
+        "model_backend": "huggingface",
+        "model_name": "mistralai/Mistral-7B-Instruct-v0.3",
+    },
+    "gemma-2b": {
+        "model_backend": "huggingface",
+        "model_name": "google/gemma-2-2b-it",
+    },
+    "gemma-3-12b": {
+        "model_backend": "huggingface",
+        "model_name": "google/gemma-3-12b-it",
+    },
+    "ollama-llama-3.2": {
+        "model_backend": "ollama",
+        "model_name": "llama3.2",
     },
 }
 
@@ -54,7 +78,7 @@ def main():
     )
     parser.add_argument(
         "--models", nargs="*", default=None,
-        help="Which models to run (default: all). Options: gemini, gpt-4o, gpt-4o-mini"
+        help=f"Which models to run (default: all). Options: {', '.join(MODEL_CONFIGS.keys())}"
     )
     args = parser.parse_args()
 

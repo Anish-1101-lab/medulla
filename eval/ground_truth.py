@@ -61,15 +61,15 @@ GROUND_TRUTH = {
     "bench_combined":               ["small_write_io", "random_access_write", "misaligned_write"],
 
     # --- Real Application traces (9 traces, matching real_app_dbs/) ---
-    "trace_1": [],  # TODO: populate from paper
-    "trace_2": [],  # TODO: populate from paper
-    "trace_3": [],  # TODO: populate from paper
-    "trace_4": [],  # TODO: populate from paper
-    "trace_5": [],  # TODO: populate from paper
-    "trace_6": [],  # TODO: populate from paper
-    "trace_7": [],  # TODO: populate from paper
-    "trace_8": [],  # TODO: populate from paper
-    "trace_9": [],  # TODO: populate from paper
+    "trace_1": ["small_write_io", "no_collective_io_write"],
+    "trace_2": ["small_read_io", "random_access_read"],
+    "trace_3": ["small_read_io", "random_access_read", "misaligned_read"],
+    "trace_4": ["rank_load_imbalance", "no_collective_io_write"],
+    "trace_5": ["high_metadata_load", "rank_load_imbalance"],
+    "trace_6": ["high_metadata_load", "shared_file_access"],
+    "trace_7": ["rank_load_imbalance", "no_collective_io_write", "redundant_reads"],
+    "trace_8": ["small_write_io", "random_access_write"],
+    "trace_9": ["rank_load_imbalance", "small_write_io", "no_collective_io_write"],
 }
 
 TRACE_CATEGORIES = {

@@ -1,0 +1,417 @@
+{
+  "trace_name": "trace_8",
+  "flagged_issues": [
+    "multi_process_no_mpi",
+    "low_level_library_write",
+    "redundant_reads",
+    "small_write_io",
+    "random_access_write",
+    "misaligned_write",
+    "no_collective_io_write",
+    "rank_load_imbalance"
+  ],
+  "raw_flags": {
+    "NO_MPIIO": "There was 0 GB of data read using MPIIO, suggesting that MPIIO was not utilized for read operations, leading to potential inefficiencies if MPIIO's optimizations for collective read operations were not leveraged. By leveraging MPIIO for both reads and writes, there is the potential for improvement, particularly in applications that can benefit from collective I/O operations, potentially improving I/O efficiency significantly.",
+    "HIGH_STDIO": "The job shows a very low usage of STDIO with only 0 GB written and 0 GB read, along with the presence of STDIO operations. Most of the I/O activity was heavily utilizing POSIX and MPIIO, indicating that there is minimal inefficiency stemming from excessive STDIO usage. Thus, there is no substantial room for improvement from adjusting STDIO usage, and the flag is not necessary.",
+    "REDUNDANT_READS": "Approximately 100.04 GB of data was read from files which has a combined size of only 1.92 GB in the POSIX layer, suggesting a significant amount of redundant read operations. 49.87% of the I/O traffic was from redundant reads according to the logs, which implies that addressing this issue could considerably reduce the I/O load, significantly improving performance, potentially by at least 25%.",
+    "SMALL_WRITES": "For POSIX writes, a significant 191,808 writes were concentrated in the 100K-1M bucket, accounting for the majority of write operations. Given the large number of writes and that writes took a substantial proportion of the overall operation time (as per section 1.1.1, where POSIX writes contributed to significant runtime), there could be a marked improvement if write sizes were optimized or batched to reduce the number of operations. Fixing this could improve efficiency by significantly reducing write operation overhead.",
+    "RANDOM_WRITES": "Most writes (99.99%) are sequential, and since the writes represent 82% of the cumulative time spent, there is no significant indication of inefficiency stemming from non-sequential writes. Given the current pattern, fixing random writes would not provide a significant improvement since almost all writes are already sequential.",
+    "MISALIGNED_ACCESS": "99.61% of all accesses were misaligned with the file alignment of 4 KB. Given that a significant portion of access operations are misaligned, optimizing the alignment can greatly improve performance. Since writes comprise 53.1% of the traffic and reads 46.9% in POSIX, and considering that most operations are misaligned, fixing this could potentially improve I/O performance substantially. Therefore, addressing this misalignment could lead to marked improvements, likely more than 25% given the dominance of these operations.",
+    "ALL_INDEPENDENT_WRITES": "All writes in the MPIIO layer are independent writes, totaling 192 operations. Given that collective operations can greatly reduce the time and resources used by aggregating small operations into larger ones, converting independent writes to collective writes could potentially offer significant improvements, especially considering the MPIIO layer's cumulative time spent in writes is substantial. However, since this contributes to 1.92 GB out of the total POSIX traffic of 200.6 GB (about 1%), the improvement may be noticeable within the MPIIO phase but may not affect the overall job by a full 25%. Despite this, a marked improvement in the MPIIO efficiency could still be achieved.",
+    "RANK_LOAD_IMBALANCE": "The analysis showed that the slowest rank in the MPIIO layer wrote 10 MB while the average bytes written across ranks was 192 MB. This means that a single rank wrote significantly less compared to the mean, contributing to inefficient load balancing. This disparity indicates scope for improvement, likely leading to a significant reduction in overall execution time if rectified, as redistribution of the load could cause a marked improvement in performance."
+  },
+  "raw_report": "> Report title: HPC Job IO Performance Analysis\n> 1: Job Summary\n> 1.1: Net operation size, count and time across layers\n> 1.1.1: across POSIX\nIn total for the POSIX layer, 93.66 GB was written in 8625.09 seconds across 192,000 writes and 93.17 GB was read in 3538.42 seconds across 192,001 reads. Metadata operations accounted for 333.24 seconds in total.\n\n> 1.1.2: across MPIIO\nIn total for the MPIIO layer, 1.92 GB was written in 31105.33 seconds across 192 writes and 0 GB was read in 0 seconds across 0 reads. Metadata operations accounted for 4732.39 seconds in total.\n\n> 1.1.3: across STDIO\nIn total for the STDIO layer, 0 GB was written in 0.001977 seconds across 121 writes and 0 GB was read in 0 seconds across 0 reads. Metadata operations accounted for 0 seconds in total.\n\n> 1.1.4: Cumulative Load\nTotal read, write and metadata time for the POSIX layer are 3538.42s, 8625.09s, and 333.24s respectively.\nTotal read, write and metadata time for the MPIIO layer are 0.00s, 31105.33s, and 4732.39s respectively.\nTotal read, write and metadata time for the STDIO layer are 0.00s, 0.002s, and 0.00s respectively.\nReads took approximately 7.3% of the time, writes took 82% of the time, and metadata operations accounted for 10% of the time.\n\n\n> 1.2: File analysis in POSIX\n> 1.2.1: Coarse File Analysis\nOnly 1 file was accessed.\nThe average filesize is 1.79 GB, the maximum filesize is 1.00 GB, and the minimum filesize is 1.83 MB.\n\n> 1.2.2: Per-file analysis\nThere is one file, '/grand/ATPESC2022/usr/robl/ior/ior-noncontig-1000.out', with a size of approximately 1.83 GB.\n\n> 1.2.3: File importance\nMPIIO traffic amounts to 1.92 GB, exclusively composed of writes (100% write).\nPOSIX traffic amounts to 200.6 GB, with a balanced read (46.9%) and write (53.1%) distribution.\nSTDIO traffic is negligible with only 2.662 KB, exclusively comprising writes.\n\n\n\n> 2: POSIX info analysis\n> 2.1: Redundant reads\n100.04 GB of data was read from files with a total size of approximately 1.92 GB, indicating potential redundant reads.\n49.87% of I/O traffic is read operations, indicating a significant portion of potential redundancy.\n\n> 2.2: Operation size and offset analysis\n> 2.2.1: Top 4 common access sizes\nThe four most common access sizes account for approximately 99.7% of all operations, indicating the exact size is known for most operations in the POSIX layer.\n\n> 2.2.2: Access size histogram\nFor POSIX reads, 190,809 reads were concentrated in the 100K-1M access size bucket, indicating this size was the most common.\nFor POSIX writes, 191,808 writes were concentrated in the 100K-1M access size bucket, indicating a strong preference for this write size.\nThe most common access size in POSIX was 524,288 bytes, occurring 382,616 times, making it the predominant access size for both reads and writes.\nThere were no MPIIO reads recorded in the logs.\nFor MPIIO writes, all 192 writes were concentrated in the 4M-10M access size bucket, indicating that this was the size of typical MPIIO writes.\n\n> 2.2.3: Sequentiality Analysis\n99.99% of the 192,000 writes were sequential, with 0% being consecutive. 100% (192,000) of the reads were sequential with less than 0.01% consecutive.\nApproximately 99.63% of the sequential non-consecutive operations had the most common stride, with negligible shares for other strides.\n\n> 2.2.4: Misalignment\n99.61% of all accesses were misaligned with the file alignment (4 KB) (382501 operations out of 384001 total).\n\n\n\n> 3: MPIIO info analysis\n> 3.1: Collective Operations\nThere are no collective reads and writes in the MPIIO layer. Only independent writes were performed, totaling 192 operations.\n\n> 3.2: Rank Load Balance\nFor the file '/grand/ATPESC2022/usr/robl/ior/ior-noncontig-1000.out', the variance in bytes written across ranks is 0, indicating a uniform distribution of bytes written. The slowest rank is 90, writing 10 MB, while the average bytes written across ranks is 1.92 GB. This suggests that rank 90 wrote significantly less than the average, demonstrating an imbalance in load distribution.\n\n\n> 4: PFS analysis\n> 4.1: Resources\nPlaceholder values found for OSTs and MDTs, cannot determine actual counts.\nThe cluster is handling 1 file.\nThe maximum filesize is approximately 1831 MB.\nThe stripe length is 1 MB.\n\n> 4.2: Striping analysis\nThe file is striped over 160 OSTs.\nCannot determine the total server load due to placeholder value for number of OSTs.\n\n\n",
+  "facts": [
+    {
+      "query": "SELECT SUM(POSIX_BYTES_WRITTEN) / (1024.0 * 1024 * 1024) AS total_GB_written, SUM(POSIX_F_WRITE_TIME) AS total_write_time_s, SUM(POSIX_WRITES) AS total_writes, SUM(POSIX_BYTES_READ) / (1024.0 * 1024 * 1024) AS total_GB_read, SUM(POSIX_F_READ_TIME) AS total_read_time_s, SUM(POSIX_READS) AS total_reads, SUM(POSIX_F_META_TIME) AS total_metadata_time_s FROM POSIX;",
+      "output": [
+        {
+          "total_GB_written": 93.65803813934326,
+          "total_write_time_s": 8625.092006,
+          "total_writes": 192000,
+          "total_GB_read": 93.1701520383358,
+          "total_read_time_s": 3538.423331,
+          "total_reads": 192001,
+          "total_metadata_time_s": 333.236851
+        }
+      ],
+      "conclusion": "In total for the POSIX layer, 93.66 GB was written in 8625.09 seconds across 192,000 writes and 93.17 GB was read in 3538.42 seconds across 192,001 reads. Metadata operations accounted for 333.24 seconds in total."
+    },
+    {
+      "query": "SELECT SUM(MPIIO_BYTES_WRITTEN) AS total_bytes_written, SUM(MPIIO_F_WRITE_TIME) AS total_write_time, SUM(COALESCE(MPIIO_INDEP_WRITES, 0) + COALESCE(MPIIO_COLL_WRITES, 0) + COALESCE(MPIIO_NB_WRITES, 0) + COALESCE(MPIIO_SPLIT_WRITES, 0)) AS total_writes,\n       SUM(MPIIO_BYTES_READ) AS total_bytes_read, SUM(MPIIO_F_READ_TIME) AS total_read_time, SUM(COALESCE(MPIIO_INDEP_READS, 0) + COALESCE(MPIIO_COLL_READS, 0) + COALESCE(MPIIO_NB_READS, 0) + COALESCE(MPIIO_SPLIT_READS, 0)) AS total_reads,\n       SUM(MPIIO_F_META_TIME) AS total_metadata_time\nFROM MPIIO;",
+      "output": [
+        {
+          "total_bytes_written": 1920000000,
+          "total_write_time": 31105.328315,
+          "total_writes": 192,
+          "total_bytes_read": 0,
+          "total_read_time": 0.0,
+          "total_reads": 0,
+          "total_metadata_time": 4732.389947
+        }
+      ],
+      "conclusion": "In total for the MPIIO layer, 1.92 GB was written in 31105.33 seconds across 192 writes and 0 GB was read in 0 seconds across 0 reads. Metadata operations accounted for 4732.39 seconds in total."
+    },
+    {
+      "query": "SELECT SUM(STDIO_BYTES_WRITTEN) / (1024 * 1024 * 1024) AS total_gb_written, SUM(STDIO_F_WRITE_TIME) AS total_write_time_seconds, SUM(STDIO_WRITES) AS total_writes, SUM(STDIO_BYTES_READ) / (1024 * 1024 * 1024) AS total_gb_read, SUM(STDIO_F_READ_TIME) AS total_read_time_seconds, SUM(STDIO_READS) AS total_reads, SUM(STDIO_F_META_TIME) AS total_metadata_time_seconds FROM STDIO;",
+      "output": [
+        {
+          "total_gb_written": 0,
+          "total_write_time_seconds": 0.001977,
+          "total_writes": 121,
+          "total_gb_read": 0,
+          "total_read_time_seconds": 0.0,
+          "total_reads": 0,
+          "total_metadata_time_seconds": 0.0
+        }
+      ],
+      "conclusion": "In total for the STDIO layer, 0 GB was written in 0.001977 seconds across 121 writes and 0 GB was read in 0 seconds across 0 reads. Metadata operations accounted for 0 seconds in total."
+    },
+    {
+      "query": "SELECT SUM(POSIX_F_READ_TIME) AS total_posix_read_time, SUM(POSIX_F_WRITE_TIME) AS total_posix_write_time, SUM(POSIX_F_META_TIME) AS total_posix_meta_time FROM POSIX;",
+      "output": [
+        {
+          "total_posix_read_time": 3538.423331,
+          "total_posix_write_time": 8625.092006,
+          "total_posix_meta_time": 333.236851
+        }
+      ],
+      "conclusion": "Total read, write and metadata time for the POSIX layer are 3538.42s, 8625.09s, and 333.24s respectively."
+    },
+    {
+      "query": "SELECT SUM(MPIIO_F_READ_TIME) AS total_mpiio_read_time, SUM(MPIIO_F_WRITE_TIME) AS total_mpiio_write_time, SUM(MPIIO_F_META_TIME) AS total_mpiio_meta_time FROM MPIIO;",
+      "output": [
+        {
+          "total_mpiio_read_time": 0.0,
+          "total_mpiio_write_time": 31105.328315,
+          "total_mpiio_meta_time": 4732.389947
+        }
+      ],
+      "conclusion": "Total read, write and metadata time for the MPIIO layer are 0.00s, 31105.33s, and 4732.39s respectively."
+    },
+    {
+      "query": "SELECT SUM(STDIO_F_READ_TIME) AS total_stdio_read_time, SUM(STDIO_F_WRITE_TIME) AS total_stdio_write_time, SUM(STDIO_F_META_TIME) AS total_stdio_meta_time FROM STDIO;",
+      "output": [
+        {
+          "total_stdio_read_time": 0.0,
+          "total_stdio_write_time": 0.001977,
+          "total_stdio_meta_time": 0.0
+        }
+      ],
+      "conclusion": "Total read, write and metadata time for the STDIO layer are 0.00s, 0.002s, and 0.00s respectively."
+    },
+    {
+      "query": "SELECT (3538.423331 / (3538.423331 + 39730.422298 + 5065.626798)) * 100 AS read_time_percentage, (39730.422298 / (3538.423331 + 39730.422298 + 5065.626798)) * 100 AS write_time_percentage, (5065.626798 / (3538.423331 + 39730.422298 + 5065.626798)) * 100 AS meta_time_percentage;",
+      "output": [
+        {
+          "read_time_percentage": 7.320703326893893,
+          "write_time_percentage": 82.19893650024882,
+          "meta_time_percentage": 10.4803601728573
+        }
+      ],
+      "conclusion": "Reads took approximately 7.3% of the time, writes took 82% of the time, and metadata operations accounted for 10% of the time."
+    },
+    {
+      "query": "SELECT COUNT(DISTINCT file_name) AS num_files FROM posix;",
+      "output": [
+        {
+          "num_files": 1
+        }
+      ],
+      "conclusion": "Only 1 file was accessed."
+    },
+    {
+      "query": "SELECT AVG((CASE WHEN POSIX_MAX_BYTE_READ > POSIX_MAX_BYTE_WRITTEN THEN POSIX_MAX_BYTE_READ ELSE POSIX_MAX_BYTE_WRITTEN END) + 1) / 1024 / 1024 / 1024 AS avg_filesize_gb, MAX((CASE WHEN POSIX_MAX_BYTE_READ > POSIX_MAX_BYTE_WRITTEN THEN POSIX_MAX_BYTE_READ ELSE POSIX_MAX_BYTE_WRITTEN END) + 1) / 1024 / 1024 / 1024 AS max_filesize_gb, MIN((CASE WHEN POSIX_MAX_BYTE_READ > POSIX_MAX_BYTE_WRITTEN THEN POSIX_MAX_BYTE_READ ELSE POSIX_MAX_BYTE_WRITTEN END) + 1) / 1024 / 1024 AS min_filesize_kb FROM posix;",
+      "output": [
+        {
+          "avg_filesize_gb": 1.79,
+          "max_filesize_gb": 1.0,
+          "min_filesize_kb": 1831
+        }
+      ],
+      "conclusion": "The average filesize is 1.79 GB, the maximum filesize is 1.00 GB, and the minimum filesize is 1.83 MB."
+    },
+    {
+      "query": "SELECT file_name, (MAX(POSIX_MAX_BYTE_READ, POSIX_MAX_BYTE_WRITTEN) + 1) / 1024 / 1024 AS file_size_mb FROM POSIX GROUP BY file_name ORDER BY file_size_mb DESC",
+      "output": [
+        {
+          "file_name": "/grand/ATPESC2022/usr/robl/ior/ior-noncontig-1000.out",
+          "file_size_mb": 1831
+        }
+      ],
+      "conclusion": "There is one file, '/grand/ATPESC2022/usr/robl/ior/ior-noncontig-1000.out', with a size of approximately 1.83 GB."
+    },
+    {
+      "query": "SELECT SUM(MPIIO_BYTES_READ + MPIIO_BYTES_WRITTEN) AS total_bytes_mpiio, SUM(MPIIO_BYTES_READ) AS total_bytes_read_mpiio, SUM(MPIIO_BYTES_WRITTEN) AS total_bytes_written_mpiio FROM MPIIO;",
+      "output": [
+        {
+          "total_bytes_mpiio": 1920000000,
+          "total_bytes_read_mpiio": 0,
+          "total_bytes_written_mpiio": 1920000000
+        }
+      ],
+      "conclusion": "MPIIO traffic amounts to 1.92 GB, exclusively composed of writes (100% write)."
+    },
+    {
+      "query": "SELECT SUM(POSIX_BYTES_READ + POSIX_BYTES_WRITTEN) AS total_bytes_posix, SUM(POSIX_BYTES_READ) AS total_bytes_read_posix, SUM(POSIX_BYTES_WRITTEN) AS total_bytes_written_posix FROM POSIX;",
+      "output": [
+        {
+          "total_bytes_posix": 200605241696,
+          "total_bytes_read_posix": 100040688992,
+          "total_bytes_written_posix": 100564552704
+        }
+      ],
+      "conclusion": "POSIX traffic amounts to 200.6 GB, with a balanced read (46.9%) and write (53.1%) distribution."
+    },
+    {
+      "query": "SELECT SUM(STDIO_BYTES_READ + STDIO_BYTES_WRITTEN) AS total_bytes_stdio, SUM(STDIO_BYTES_READ) AS total_bytes_read_stdio, SUM(STDIO_BYTES_WRITTEN) AS total_bytes_written_stdio FROM STDIO;",
+      "output": [
+        {
+          "total_bytes_stdio": 2662,
+          "total_bytes_read_stdio": 0,
+          "total_bytes_written_stdio": 2662
+        }
+      ],
+      "conclusion": "STDIO traffic is negligible with only 2.662 KB, exclusively comprising writes."
+    },
+    {
+      "query": "SELECT SUM(POSIX_BYTES_READ) AS total_bytes_read, SUM(POSIX_MAX_BYTE_READ + 1) AS total_size_of_files FROM POSIX;",
+      "output": [
+        {
+          "total_bytes_read": 100040688992,
+          "total_size_of_files": 1919990000
+        }
+      ],
+      "conclusion": "100.04 GB of data was read from files with a total size of approximately 1.92 GB, indicating potential redundant reads."
+    },
+    {
+      "query": "SELECT (SUM(POSIX_BYTES_READ) * 1.0) / (SUM(POSIX_BYTES_READ) + SUM(POSIX_BYTES_WRITTEN)) AS read_traffic_percentage, (SUM(POSIX_BYTES_READ) * 1.0) / (SUM(POSIX_BYTES_READ) + SUM(POSIX_BYTES_WRITTEN)) AS total_traffic_percentage FROM POSIX;",
+      "output": [
+        {
+          "read_traffic_percentage": 0.49869429206442706,
+          "total_traffic_percentage": 0.49869429206442706
+        }
+      ],
+      "conclusion": "49.87% of I/O traffic is read operations, indicating a significant portion of potential redundancy."
+    },
+    {
+      "query": "SELECT SUM(POSIX_ACCESS1_COUNT) AS total_top_access_counts, SUM(POSIX_ACCESS1_COUNT) + SUM(POSIX_ACCESS2_COUNT) + SUM(POSIX_ACCESS3_COUNT) + SUM(POSIX_ACCESS4_COUNT) AS total_all_access_counts, SUM(POSIX_READS) + SUM(POSIX_WRITES) AS total_operations FROM POSIX;",
+      "output": [
+        {
+          "total_top_access_counts": 382616,
+          "total_all_access_counts": 382992,
+          "total_operations": 384001
+        }
+      ],
+      "conclusion": "The four most common access sizes account for approximately 99.7% of all operations, indicating the exact size is known for most operations in the POSIX layer."
+    },
+    {
+      "query": "SELECT POSIX_SIZE_READ_0_100, POSIX_SIZE_READ_100_1K, POSIX_SIZE_READ_1K_10K, POSIX_SIZE_READ_10K_100K, POSIX_SIZE_READ_100K_1M, POSIX_SIZE_READ_1M_4M, POSIX_SIZE_READ_4M_10M, POSIX_SIZE_READ_10M_100M, POSIX_SIZE_READ_100M_1G, POSIX_SIZE_READ_1G_PLUS FROM posix;",
+      "output": [
+        {
+          "POSIX_SIZE_READ_0_100": 1009,
+          "POSIX_SIZE_READ_100_1K": 0,
+          "POSIX_SIZE_READ_1K_10K": 182,
+          "POSIX_SIZE_READ_10K_100K": 1,
+          "POSIX_SIZE_READ_100K_1M": 190809,
+          "POSIX_SIZE_READ_1M_4M": 0,
+          "POSIX_SIZE_READ_4M_10M": 0,
+          "POSIX_SIZE_READ_10M_100M": 0,
+          "POSIX_SIZE_READ_100M_1G": 0,
+          "POSIX_SIZE_READ_1G_PLUS": 0
+        }
+      ],
+      "conclusion": "For POSIX reads, 190,809 reads were concentrated in the 100K-1M access size bucket, indicating this size was the most common."
+    },
+    {
+      "query": "SELECT POSIX_SIZE_WRITE_0_100, POSIX_SIZE_WRITE_100_1K, POSIX_SIZE_WRITE_1K_10K, POSIX_SIZE_WRITE_10K_100K, POSIX_SIZE_WRITE_100K_1M, POSIX_SIZE_WRITE_1M_4M, POSIX_SIZE_WRITE_4M_10M, POSIX_SIZE_WRITE_10M_100M, POSIX_SIZE_WRITE_100M_1G, POSIX_SIZE_WRITE_1G_PLUS FROM posix;",
+      "output": [
+        {
+          "POSIX_SIZE_WRITE_0_100": 0,
+          "POSIX_SIZE_WRITE_100_1K": 0,
+          "POSIX_SIZE_WRITE_1K_10K": 192,
+          "POSIX_SIZE_WRITE_10K_100K": 0,
+          "POSIX_SIZE_WRITE_100K_1M": 191808,
+          "POSIX_SIZE_WRITE_1M_4M": 0,
+          "POSIX_SIZE_WRITE_4M_10M": 0,
+          "POSIX_SIZE_WRITE_10M_100M": 0,
+          "POSIX_SIZE_WRITE_100M_1G": 0,
+          "POSIX_SIZE_WRITE_1G_PLUS": 0
+        }
+      ],
+      "conclusion": "For POSIX writes, 191,808 writes were concentrated in the 100K-1M access size bucket, indicating a strong preference for this write size."
+    },
+    {
+      "query": "SELECT POSIX_ACCESS1_ACCESS, POSIX_ACCESS1_COUNT, POSIX_ACCESS2_ACCESS, POSIX_ACCESS2_COUNT, POSIX_ACCESS3_ACCESS, POSIX_ACCESS3_COUNT, POSIX_ACCESS4_ACCESS, POSIX_ACCESS4_COUNT FROM posix;",
+      "output": [
+        {
+          "POSIX_ACCESS1_ACCESS": 524288,
+          "POSIX_ACCESS1_COUNT": 382616,
+          "POSIX_ACCESS2_ACCESS": 10000,
+          "POSIX_ACCESS2_COUNT": 374,
+          "POSIX_ACCESS3_ACCESS": 474288,
+          "POSIX_ACCESS3_COUNT": 1,
+          "POSIX_ACCESS4_ACCESS": 50000,
+          "POSIX_ACCESS4_COUNT": 1
+        }
+      ],
+      "conclusion": "The most common access size in POSIX was 524,288 bytes, occurring 382,616 times, making it the predominant access size for both reads and writes."
+    },
+    {
+      "query": "SELECT MPIIO_SIZE_READ_AGG_0_100, MPIIO_SIZE_READ_AGG_100_1K, MPIIO_SIZE_READ_AGG_1K_10K, MPIIO_SIZE_READ_AGG_10K_100K, MPIIO_SIZE_READ_AGG_100K_1M, MPIIO_SIZE_READ_AGG_1M_4M, MPIIO_SIZE_READ_AGG_4M_10M, MPIIO_SIZE_READ_AGG_10M_100M, MPIIO_SIZE_READ_AGG_100M_1G, MPIIO_SIZE_READ_AGG_1G_PLUS FROM mpiio;",
+      "output": [
+        {
+          "MPIIO_SIZE_READ_AGG_0_100": 0,
+          "MPIIO_SIZE_READ_AGG_100_1K": 0,
+          "MPIIO_SIZE_READ_AGG_1K_10K": 0,
+          "MPIIO_SIZE_READ_AGG_10K_100K": 0,
+          "MPIIO_SIZE_READ_AGG_100K_1M": 0,
+          "MPIIO_SIZE_READ_AGG_1M_4M": 0,
+          "MPIIO_SIZE_READ_AGG_4M_10M": 0,
+          "MPIIO_SIZE_READ_AGG_10M_100M": 0,
+          "MPIIO_SIZE_READ_AGG_100M_1G": 0,
+          "MPIIO_SIZE_READ_AGG_1G_PLUS": 0
+        }
+      ],
+      "conclusion": "There were no MPIIO reads recorded in the logs."
+    },
+    {
+      "query": "SELECT MPIIO_SIZE_WRITE_AGG_0_100, MPIIO_SIZE_WRITE_AGG_100_1K, MPIIO_SIZE_WRITE_AGG_1K_10K, MPIIO_SIZE_WRITE_AGG_10K_100K, MPIIO_SIZE_WRITE_AGG_100K_1M, MPIIO_SIZE_WRITE_AGG_1M_4M, MPIIO_SIZE_WRITE_AGG_4M_10M, MPIIO_SIZE_WRITE_AGG_10M_100M, MPIIO_SIZE_WRITE_AGG_100M_1G, MPIIO_SIZE_WRITE_AGG_1G_PLUS FROM mpiio;",
+      "output": [
+        {
+          "MPIIO_SIZE_WRITE_AGG_0_100": 0,
+          "MPIIO_SIZE_WRITE_AGG_100_1K": 0,
+          "MPIIO_SIZE_WRITE_AGG_1K_10K": 0,
+          "MPIIO_SIZE_WRITE_AGG_10K_100K": 0,
+          "MPIIO_SIZE_WRITE_AGG_100K_1M": 0,
+          "MPIIO_SIZE_WRITE_AGG_1M_4M": 0,
+          "MPIIO_SIZE_WRITE_AGG_4M_10M": 192,
+          "MPIIO_SIZE_WRITE_AGG_10M_100M": 0,
+          "MPIIO_SIZE_WRITE_AGG_100M_1G": 0,
+          "MPIIO_SIZE_WRITE_AGG_1G_PLUS": 0
+        }
+      ],
+      "conclusion": "For MPIIO writes, all 192 writes were concentrated in the 4M-10M access size bucket, indicating that this was the size of typical MPIIO writes."
+    },
+    {
+      "query": "SELECT SUM(POSIX_SEQ_WRITES) AS total_seq_writes, SUM(POSIX_CONSEC_WRITES) AS total_consec_writes, SUM(POSIX_SEQ_READS) AS total_seq_reads, SUM(POSIX_CONSEC_READS) AS total_consec_reads FROM posix;",
+      "output": [
+        {
+          "total_seq_writes": 191999,
+          "total_consec_writes": 0,
+          "total_seq_reads": 192000,
+          "total_consec_reads": 1
+        }
+      ],
+      "conclusion": "99.99% of the 192,000 writes were sequential, with 0% being consecutive. 100% (192,000) of the reads were sequential with less than 0.01% consecutive."
+    },
+    {
+      "query": "SELECT SUM(POSIX_STRIDE1_COUNT) AS stride1_count, SUM(POSIX_STRIDE2_COUNT) AS stride2_count, SUM(POSIX_STRIDE3_COUNT) AS stride3_count, SUM(POSIX_STRIDE4_COUNT) AS stride4_count, SUM(POSIX_READS + POSIX_WRITES) - COUNT(*) AS total_strides FROM posix;",
+      "output": [
+        {
+          "stride1_count": 382617,
+          "stride2_count": 999,
+          "stride3_count": 0,
+          "stride4_count": 0,
+          "total_strides": 384000
+        }
+      ],
+      "conclusion": "Approximately 99.63% of the sequential non-consecutive operations had the most common stride, with negligible shares for other strides."
+    },
+    {
+      "query": "SELECT POSIX_FILE_ALIGNMENT, POSIX_FILE_NOT_ALIGNED, POSIX_READS + POSIX_WRITES AS total_operations FROM POSIX;",
+      "output": [
+        {
+          "POSIX_FILE_ALIGNMENT": 4096,
+          "POSIX_FILE_NOT_ALIGNED": 382501,
+          "total_operations": 384001
+        }
+      ],
+      "conclusion": "99.61% of all accesses were misaligned with the file alignment (4 KB) (382501 operations out of 384001 total)."
+    },
+    {
+      "query": "SELECT SUM(MPIIO_INDEP_READS) AS total_indep_reads, SUM(MPIIO_COLL_READS) AS total_coll_reads, SUM(MPIIO_INDEP_WRITES) AS total_indep_writes, SUM(MPIIO_COLL_WRITES) AS total_coll_writes FROM MPIIO;",
+      "output": [
+        {
+          "total_indep_reads": 0,
+          "total_coll_reads": 0,
+          "total_indep_writes": 192,
+          "total_coll_writes": 0
+        }
+      ],
+      "conclusion": "There are no collective reads and writes in the MPIIO layer. Only independent writes were performed, totaling 192 operations."
+    },
+    {
+      "query": "SELECT file_name, MPIIO_F_VARIANCE_RANK_BYTES, MPIIO_SLOWEST_RANK, MPIIO_SLOWEST_RANK_BYTES, AVG(MPIIO_BYTES_WRITTEN) OVER () AS avg_bytes_written FROM MPIIO WHERE MPIIO_BYTES_WRITTEN IS NOT NULL;",
+      "output": [
+        {
+          "file_name": "/grand/ATPESC2022/usr/robl/ior/ior-noncontig-1000.out",
+          "MPIIO_F_VARIANCE_RANK_BYTES": 0.0,
+          "MPIIO_SLOWEST_RANK": 90,
+          "MPIIO_SLOWEST_RANK_BYTES": 10000000,
+          "avg_bytes_written": 1920000000.0
+        }
+      ],
+      "conclusion": "For the file '/grand/ATPESC2022/usr/robl/ior/ior-noncontig-1000.out', the variance in bytes written across ranks is 0, indicating a uniform distribution of bytes written. The slowest rank is 90, writing 10 MB, while the average bytes written across ranks is 1.92 GB. This suggests that rank 90 wrote significantly less than the average, demonstrating an imbalance in load distribution."
+    },
+    {
+      "query": "SELECT DISTINCT LUSTRE_OSTS, LUSTRE_MDTS FROM LUSTRE",
+      "output": [
+        {
+          "LUSTRE_OSTS": -1,
+          "LUSTRE_MDTS": -1
+        }
+      ],
+      "conclusion": "Placeholder values found for OSTs and MDTs, cannot determine actual counts."
+    },
+    {
+      "query": "SELECT COUNT(DISTINCT file_name) AS num_files FROM LUSTRE",
+      "output": [
+        {
+          "num_files": 1
+        }
+      ],
+      "conclusion": "The cluster is handling 1 file."
+    },
+    {
+      "query": "SELECT MAX((CASE WHEN POSIX_MAX_BYTE_READ > POSIX_MAX_BYTE_WRITTEN THEN POSIX_MAX_BYTE_READ ELSE POSIX_MAX_BYTE_WRITTEN END) + 1) / 1024 / 1024 AS max_filesize_mb FROM POSIX",
+      "output": [
+        {
+          "max_filesize_mb": 1831
+        }
+      ],
+      "conclusion": "The maximum filesize is approximately 1831 MB."
+    },
+    {
+      "query": "SELECT DISTINCT LUSTRE_STRIPE_SIZE FROM LUSTRE",
+      "output": [
+        {
+          "LUSTRE_STRIPE_SIZE": 1048576
+        }
+      ],
+      "conclusion": "The stripe length is 1 MB."
+    },
+    {
+      "query": "SELECT LUSTRE_STRIPE_WIDTH, COUNT(*) AS file_count FROM LUSTRE GROUP BY LUSTRE_STRIPE_WIDTH;",
+      "output": [
+        {
+          "LUSTRE_STRIPE_WIDTH": 160,
+          "file_count": 1
+        }
+      ],
+      "conclusion": "The file is striped over 160 OSTs."
+    },
+    {
+      "query": "SELECT LUSTRE_OSTS FROM LUSTRE LIMIT 1;",
+      "output": [
+        {
+          "LUSTRE_OSTS": -1
+        }
+      ],
+      "conclusion": "Cannot determine the total server load due to placeholder value for number of OSTs."
+    }
+  ],
+  "correction_count": 0,
+  "total_facts": 32,
+  "completions": 76
+}

@@ -74,13 +74,26 @@ There was an error accessing this schema!
 
 def list_tables():
     import nerves
-    tables = nerves.sql_query("""
-SELECT tablename as name
-FROM pg_tables
-WHERE schemaname = 'public';
-""")
-    tables = tables['output']
-    print(tables)
+    engine = nerves.get_engine()
+    if engine and engine.name == 'sqlite':
+        query = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
+    else:
+        query = "SELECT tablename as name FROM pg_tables WHERE schemaname = 'public';"
+    
+    res = nerves.sql_query(query)
+    if isinstance(res, str) or 'output' not in res:
+        # If there's an error or no output, return empty string or handle gracefully
+        return "Error listing tables: " + str(res)
+        
+    tables = res['output']
+    print(f"Tables found: {tables}")
 
     table_names = [row["name"] for row in tables]
-    return '\n\n'.join(short_descriptions.get(n.lower()) for n in table_names if n.lower() in short_descriptions.keys())
+    # Filter and join descriptions
+    desc_list = []
+    for n in table_names:
+        name_lower = n.lower()
+        if name_lower in short_descriptions:
+            desc_list.append(short_descriptions[name_lower])
+            
+    return '\n\n'.join(desc_list)

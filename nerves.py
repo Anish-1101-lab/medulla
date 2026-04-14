@@ -28,6 +28,10 @@ def reinit_engine(db_path: str):
     os.environ["DB_PATH"] = db_path
     engine = _create_engine_for_path(db_path)
 
+def get_engine():
+    """Accessor for the global SQLAlchemy engine."""
+    return engine
+
 def sql_query(query: str):
     try:
         with engine.connect() as conn:

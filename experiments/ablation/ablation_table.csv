@@ -1,0 +1,5 @@
+condition,category,precision,recall,f1
+with_validation,real_app,0.1250,0.5000,0.2000
+with_validation,total,0.1250,0.5000,0.2000
+without_validation,real_app,0.1250,0.5000,0.2000
+without_validation,total,0.1250,0.5000,0.2000

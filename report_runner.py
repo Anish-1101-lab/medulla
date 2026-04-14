@@ -136,6 +136,7 @@ def generate_report(outline_path: str, db_path: str, model_backend: str = None, 
                     breakpoint_on_failure=True,
                     fact_list_from_output=lambda x: x,
                     model_backend=model_backend,
+                    model_name=model_name,
                     validate=validate,
                 )
 

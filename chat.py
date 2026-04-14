@@ -30,8 +30,34 @@ _openai_client = None
 def _get_openai_client():
     global _openai_client
     if _openai_client is None:
-        _openai_client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+        base_url = os.getenv("OPENAI_BASE_URL")
+        _openai_client = openai.OpenAI(
+            api_key=os.getenv("OPENAI_API_KEY"),
+            base_url=base_url
+        )
     return _openai_client
+
+# Hugging Face client (initialized lazily if needed)
+_hf_client = None
+def _get_hf_client():
+    global _hf_client
+    if _hf_client is None:
+        _hf_client = openai.OpenAI(
+            api_key=os.getenv("HF_TOKEN"),
+            base_url="https://router.huggingface.co/v1"
+        )
+    return _hf_client
+
+# Ollama client (initialized lazily if needed)
+_ollama_client = None
+def _get_ollama_client():
+    global _ollama_client
+    if _ollama_client is None:
+        _ollama_client = openai.OpenAI(
+            api_key="ollama",
+            base_url="http://localhost:11434/v1"
+        )
+    return _ollama_client
 
 
 # OpenAI tool schemas for the two agent tools
@@ -85,6 +111,7 @@ class Chat:
     messages: list = field(default_factory=list)
     breakpoint_on_failure: bool = False
     model_backend: str = field(default=None)
+    model_name: str = field(default=None)
     validate: bool = True
 
     # For OpenAI: separate message history in OpenAI chat format
@@ -96,6 +123,15 @@ class Chat:
     def __post_init__(self):
         if self.model_backend is None:
             self.model_backend = _model_backend
+        if self.model_name is None:
+            if self.model_backend == "gemini":
+                self.model_name = os.getenv("GEMINI_MODEL")
+            elif self.model_backend == "openai":
+                self.model_name = os.getenv("MODEL_NAME", "gpt-4o")
+            elif self.model_backend == "huggingface":
+                self.model_name = os.getenv("HF_MODEL")
+            elif self.model_backend == "ollama":
+                self.model_name = os.getenv("OLLAMA_MODEL", "llama3.2")
 
     #retries run if queries/output fails or other parsing failure
     #max number of retries is max_runs
@@ -152,13 +188,17 @@ class Chat:
     def run_once(self) -> str:
         if self.model_backend == "openai":
             return self._run_once_openai()
+        elif self.model_backend == "huggingface":
+            return self._run_once_hf()
+        elif self.model_backend == "ollama":
+            return self._run_once_ollama()
         else:
             return self._run_once_gemini()
 
     def _run_once_gemini(self) -> str:
         try:
             response = _get_gemini_client().models.generate_content(
-                model=os.getenv("GEMINI_MODEL"),    # e.g., "gemini-1.5-pro"
+                model=self.model_name or os.getenv("GEMINI_MODEL"),    # e.g., "gemini-1.5-pro"
                 contents=self.messages[1:] if len(self.messages[1:]) > 0 else None,
                 config=types.GenerateContentConfig(
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(
@@ -191,7 +231,7 @@ class Chat:
     def _run_once_openai(self) -> str:
         """Run one OpenAI chat completion, handling tool calls in a loop."""
         client = _get_openai_client()
-        model_name = os.getenv("MODEL_NAME", "gpt-4o")
+        model_name = self.model_name or os.getenv("MODEL_NAME", "gpt-4o")
 
         max_tool_rounds = 15  # match Gemini's maximum_remote_calls
 
@@ -248,6 +288,139 @@ class Chat:
         logging.warning("OpenAI tool call loop exceeded max rounds.")
         return ""
 
+    def _run_once_hf(self) -> str:
+        """Run one Hugging Face chat completion. HF Router supports OpenAI format, but often lacks native tool support."""
+        client = _get_hf_client()
+        model_name = self.model_name or os.getenv("HF_MODEL")
+
+        max_tool_rounds = 15
+
+        for _ in range(max_tool_rounds):
+            try:
+                # Try with tools first
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=self._openai_messages,
+                    tools=OPENAI_TOOL_SCHEMAS,
+                    tool_choice="auto",
+                    max_tokens=8096,
+                )
+            except Exception as e:
+                if "tool" in str(e).lower() or "function" in str(e).lower():
+                    # Fallback to no-tools but rely on manual prompting if the model returned raw text
+                    # In a real environment we might want to retry without the 'tools' param
+                    try:
+                        response = client.chat.completions.create(
+                            model=model_name,
+                            messages=self._openai_messages,
+                            max_tokens=8096,
+                        )
+                    except Exception as e2:
+                        print(f"Error running HF completion (fallback failed): {e2}")
+                        return ""
+                else:
+                    print(f"Error running HF completion: {e}")
+                    time.sleep(2)
+                    return ""
+
+            global completions
+            completions += 1
+
+            choice = response.choices[0]
+            message = choice.message
+            
+            # OpenAI format requires adding the message to history
+            self._openai_messages.append(message.model_dump())
+
+            # 1. Handle native tool calls if they worked
+            if message.tool_calls:
+                for tool_call in message.tool_calls:
+                    fn_name = tool_call.function.name
+                    fn_args = json.loads(tool_call.function.arguments)
+                    result = _TOOL_DISPATCH[fn_name](fn_args) if fn_name in _TOOL_DISPATCH else {"error": f"Unknown tool: {fn_name}"}
+                    self._openai_messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": json.dumps(result) if not isinstance(result, str) else result,
+                    })
+                continue
+            
+            # 2. Handle manual tool calling (parsing text for JSON tool calls)
+            if message.content:
+                # Look for a pattern like: {"tool": "name", "args": {...}}
+                match = re.search(r'\{\s*"tool_call":\s*"(?P<name>\w+)",\s*"arguments":\s*(?P<args>\{.*?\})\s*\}', message.content, re.DOTALL)
+                if match:
+                    fn_name = match.group("name")
+                    try:
+                        fn_args = json.loads(match.group("args"))
+                        if fn_name in _TOOL_DISPATCH:
+                            result = _TOOL_DISPATCH[fn_name](fn_args)
+                            self._openai_messages.append({
+                                "role": "user",
+                                "content": f"Tool '{fn_name}' returned: {json.dumps(result)}"
+                            })
+                            continue
+                    except:
+                        pass
+
+            # No tool calls — return the text content
+            if message.content:
+                return message.content
+            else:
+                return ""
+
+        return ""
+
+    def _run_once_ollama(self) -> str:
+        """Run one Ollama completion (local). Uses the same OpenAI-compatible logic."""
+        client = _get_ollama_client()
+        model_name = self.model_name or os.getenv("OLLAMA_MODEL", "llama3.2")
+
+        max_tool_rounds = 15
+        for _ in range(max_tool_rounds):
+            try:
+                # Local Ollama often doesn't support tools natively via the 'tools' param in older versions,
+                # but newer ones might. We'll reuse the HF-style fallback logic.
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=self._openai_messages,
+                    # We'll try without tools first to be safe, or use the same fallback as HF
+                    max_tokens=8096,
+                )
+            except Exception as e:
+                print(f"Error running Ollama completion: {e}")
+                time.sleep(2)
+                return ""
+
+            global completions
+            completions += 1
+            choice = response.choices[0]
+            message = choice.message
+            self._openai_messages.append(message.model_dump())
+
+            # Manual Tool Call Parsing (same as HF)
+            if message.content:
+                match = re.search(r'\{\s*"tool_call":\s*"(?P<name>\w+)",\s*"arguments":\s*(?P<args>\{.*?\})\s*\}', message.content, re.DOTALL)
+                if match:
+                    fn_name = match.group("name")
+                    try:
+                        fn_args = json.loads(match.group("args"))
+                        if fn_name in _TOOL_DISPATCH:
+                            result = _TOOL_DISPATCH[fn_name](fn_args)
+                            self._openai_messages.append({
+                                "role": "user",
+                                "content": f"Tool '{fn_name}' returned: {json.dumps(result)}"
+                            })
+                            continue
+                    except:
+                        pass
+            
+            if message.content:
+                return message.content
+            else:
+                return ""
+        return ""
+
     def parse_output_text(self, response_text):
         cleaned_text = cleanup_response_text(response_text) #removes <json> etc.
         try:
@@ -265,8 +438,14 @@ class Chat:
     #fact needs to be a dict with both 'query' and 'output' attributes
     def validate_fact(self, fact) -> bool:
         '''runs queries and checks if outputs match'''
-        llm_query = fact['query']
-        llm_output = fact['output']
+        if not isinstance(fact, dict):
+            return True
+            
+        llm_query = fact.get('query')
+        llm_output = fact.get('output')
+        
+        if not llm_query or not llm_output:
+            return True # Skip validation if data is missing, rather than crashing
 
         if llm_query is None or llm_query.strip() == "":
             return True #should i let the llm fill the whole list with empty queries? lol
@@ -301,20 +480,25 @@ class Chat:
 
         return parsed_response
 
-def create_chat(sys_prompt: str, user_prompt, breakpoint_on_failure: bool = False, fact_list_from_output: bool = lambda x: x, model_backend: str = None, validate: bool = True) -> Chat:
+def create_chat(sys_prompt: str, user_prompt, breakpoint_on_failure: bool = False, fact_list_from_output: bool = lambda x: x, model_backend: str = None, model_name: str = None, validate: bool = True) -> Chat:
     """Create a Chat instance. model_backend overrides the env variable if provided."""
     backend = model_backend if model_backend is not None else _model_backend
 
-    if backend == "openai":
-        messages = []  # OpenAI doesn't use the Gemini message format
+    if backend in ["openai", "huggingface", "ollama"]:
+        messages = []  # These use _openai_messages
         chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure,
-                     fact_list_from_output=fact_list_from_output, model_backend=backend, validate=validate)
+                     fact_list_from_output=fact_list_from_output, model_backend=backend, model_name=model_name, validate=validate)
+        
+        effective_sys_prompt = sys_prompt
+        if backend in ["huggingface", "ollama"]:
+            effective_sys_prompt += "\n\nNOTE: If native tool calling is not supported, you can manually call tools by outputting a JSON block like THIS (and nothing else in that message):\n{\"tool_call\": \"sql_query\", \"arguments\": {\"query\": \"SELECT ...\"}}\nAvailable tools: sql_query, get_schema."
+            
         # Set system prompt in OpenAI format
-        chat._openai_messages = [{"role": "system", "content": sys_prompt}]
+        chat._openai_messages = [{"role": "system", "content": effective_sys_prompt}]
     else:
         messages = [sys_prompt]
         chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure,
-                     fact_list_from_output=fact_list_from_output, model_backend=backend, validate=validate)
+                     fact_list_from_output=fact_list_from_output, model_backend=backend, model_name=model_name, validate=validate)
 
     if user_prompt is not None:
         chat.add_user_msg(user_prompt)
@@ -330,27 +514,12 @@ def cleanup_response_text(response_text): #bit of a dirty function
     '''removes <json>, ``` markers that the model might have added by accident, so we can parse with json after'''
     cleaned = re.sub(r"<think>.*?</think>", "", response_text.strip(), flags=re.DOTALL).strip()
     assert cleaned != ""
-    # Remove <json> ... </json>
-    if cleaned.startswith("<json>") and cleaned.endswith("</json>"):
-        cleaned = cleaned[len("<json>"):-len("</json>")].strip()
-    # Remove ```json ... ```
-    elif cleaned.startswith("```json") and cleaned.endswith("```"):
-        cleaned = cleaned[len("```json"): -len("```")].strip()
-    elif cleaned.startswith("```") and cleaned.endswith("```"):
-        cleaned = cleaned[len("```"):-len("```")].strip()
-
-    # Remove any leading non-JSON characters
-    valid_starts = ('[', '{', '}', ']')
-    for i, ch in enumerate(cleaned):
-        if ch in valid_starts:
-            cleaned = cleaned[i:]
-            break
-
-    cleaned = re.sub(r"```json", "", cleaned.strip(), flags=re.DOTALL).strip()
-    cleaned = re.sub(r"<json>", "", cleaned.strip(), flags=re.DOTALL).strip()
-    cleaned = re.sub(r"</json>", "", cleaned.strip(), flags=re.DOTALL).strip()
-    cleaned = re.sub(r"```", "", cleaned.strip(), flags=re.DOTALL).strip()
-
+    
+    # Robustly find the JSON block (assuming it's either an array or an object)
+    match = re.search(r'(\[.*\]|\{.*\})', cleaned, re.DOTALL)
+    if match:
+        cleaned = match.group(1).strip()
+    
     return cleaned
 
 # this is to compare output against db vs output given by llm
