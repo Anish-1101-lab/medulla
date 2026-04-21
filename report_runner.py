@@ -145,7 +145,17 @@ def generate_report(outline_path: str, db_path: str, model_backend: str = None, 
             if len(getattr(node, 'flags', {})) > 0:
                 node.flagged = node.chat.check_flags(node.flags)
 
-            conclusions = '\n'.join([fact['conclusion'] for fact in node.facts])
+            all_conclusions = []
+            if isinstance(node.facts, list):
+                for fact in node.facts:
+                    if isinstance(fact, dict):
+                        all_conclusions.append(fact.get('conclusion', str(fact)))
+                    else:
+                        all_conclusions.append(str(fact))
+            else:
+                all_conclusions.append(str(node.facts))
+                
+            conclusions = '\n'.join(all_conclusions)
             node.value = f"> {node.section_number}: {node.title}\n{conclusions}\n"
 
         def handle(node):

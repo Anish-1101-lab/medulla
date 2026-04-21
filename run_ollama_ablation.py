@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 OUTLINE = "outlines/outline.md"
-MODEL_NAME = "llama3.2"
+MODEL_NAME = "gemma4:31b-cloud"
 
 def run():
     # Find all .db files in both directories

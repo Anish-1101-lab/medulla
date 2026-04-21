@@ -59,6 +59,20 @@ def _get_ollama_client():
         )
     return _ollama_client
 
+# Transformers pipeline cache
+_transformers_pipelines = {}
+
+# Puter client (initialized lazily if needed)
+_puter_client = None
+def _get_puter_client():
+    global _puter_client
+    if _puter_client is None:
+        _puter_client = openai.OpenAI(
+            api_key=os.getenv("PUTER_TOKEN"),
+            base_url="https://api.puter.com/puterai/openai/v1/"
+        )
+    return _puter_client
+
 
 # OpenAI tool schemas for the two agent tools
 OPENAI_TOOL_SCHEMAS = [
@@ -130,8 +144,12 @@ class Chat:
                 self.model_name = os.getenv("MODEL_NAME", "gpt-4o")
             elif self.model_backend == "huggingface":
                 self.model_name = os.getenv("HF_MODEL")
+            elif self.model_backend == "transformers":
+                self.model_name = os.getenv("HF_MODEL")
             elif self.model_backend == "ollama":
                 self.model_name = os.getenv("OLLAMA_MODEL", "llama3.2")
+            elif self.model_backend == "puter":
+                self.model_name = os.getenv("PUTER_MODEL", "gpt-5.4-nano")
 
     #retries run if queries/output fails or other parsing failure
     #max number of retries is max_runs
@@ -190,8 +208,12 @@ class Chat:
             return self._run_once_openai()
         elif self.model_backend == "huggingface":
             return self._run_once_hf()
+        elif self.model_backend == "transformers":
+            return self._run_once_transformers()
         elif self.model_backend == "ollama":
             return self._run_once_ollama()
+        elif self.model_backend == "puter":
+            return self._run_once_puter()
         else:
             return self._run_once_gemini()
 
@@ -371,6 +393,78 @@ class Chat:
 
         return ""
 
+    def _run_once_transformers(self) -> str:
+        """Run one local transformers completion. Handles manual tool calls."""
+        import torch
+        from transformers import pipeline
+        
+        global _transformers_pipelines
+        model_name = self.model_name
+        
+        if model_name not in _transformers_pipelines:
+            print(f"Loading {model_name} into transformers pipeline...")
+            device = "auto"
+            if torch.backends.mps.is_available():
+                dtype = torch.float16 # MPS prefers float16
+            elif torch.cuda.is_available():
+                dtype = torch.bfloat16
+            else:
+                dtype = torch.float32
+
+            _transformers_pipelines[model_name] = pipeline(
+                "text-generation",
+                model=model_name,
+                device_map=device,
+                torch_dtype=dtype,
+                trust_remote_code=True
+            )
+
+        pipe = _transformers_pipelines[model_name]
+        
+        max_tool_rounds = 15
+        for _ in range(max_tool_rounds):
+            try:
+                outputs = pipe(
+                    self._openai_messages,
+                    max_new_tokens=4096,
+                    do_sample=True,
+                    temperature=0.7,
+                    top_p=0.9,
+                )
+                assistant_msg = outputs[0]["generated_text"][-1]
+                content = assistant_msg["content"]
+                
+                # Update internal history
+                self._openai_messages.append({"role": "assistant", "content": content})
+                
+                global completions
+                completions += 1
+
+                # Manual Tool Call Parsing
+                if content:
+                    match = re.search(r'\{\s*"tool_call":\s*"(?P<name>\w+)",\s*"arguments":\s*(?P<args>\{.*?\})\s*\}', content, re.DOTALL)
+                    if match:
+                        fn_name = match.group("name")
+                        try:
+                            fn_args = json.loads(match.group("args"))
+                            if fn_name in _TOOL_DISPATCH:
+                                result = _TOOL_DISPATCH[fn_name](fn_args)
+                                self._openai_messages.append({
+                                    "role": "user",
+                                    "content": f"Tool '{fn_name}' returned: {json.dumps(result)}"
+                                })
+                                continue
+                        except:
+                            pass
+                
+                return content if content else ""
+                
+            except Exception as e:
+                print(f"Error running local transformers completion: {e}")
+                return ""
+        
+        return ""
+
     def _run_once_ollama(self) -> str:
         """Run one Ollama completion (local). Uses the same OpenAI-compatible logic."""
         client = _get_ollama_client()
@@ -399,6 +493,54 @@ class Chat:
             self._openai_messages.append(message.model_dump())
 
             # Manual Tool Call Parsing (same as HF)
+            if message.content:
+                match = re.search(r'\{\s*"tool_call":\s*"(?P<name>\w+)",\s*"arguments":\s*(?P<args>\{.*?\})\s*\}', message.content, re.DOTALL)
+                if match:
+                    fn_name = match.group("name")
+                    try:
+                        fn_args = json.loads(match.group("args"))
+                        if fn_name in _TOOL_DISPATCH:
+                            result = _TOOL_DISPATCH[fn_name](fn_args)
+                            self._openai_messages.append({
+                                "role": "user",
+                                "content": f"Tool '{fn_name}' returned: {json.dumps(result)}"
+                            })
+                            continue
+                    except:
+                        pass
+            
+            if message.content:
+                return message.content
+            else:
+                return ""
+        return ""
+
+    def _run_once_puter(self) -> str:
+        """Run one Puter completion. Uses the OpenAI-compatible logic."""
+        client = _get_puter_client()
+        model_name = self.model_name or os.getenv("PUTER_MODEL", "gpt-5.4-nano")
+
+        max_tool_rounds = 15
+        for _ in range(max_tool_rounds):
+            try:
+                # Puter's OpenAI endpoint
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=self._openai_messages,
+                    max_tokens=8096,
+                )
+            except Exception as e:
+                print(f"Error running Puter completion: {e}")
+                time.sleep(2)
+                return ""
+
+            global completions
+            completions += 1
+            choice = response.choices[0]
+            message = choice.message
+            self._openai_messages.append(message.model_dump())
+
+            # Manual Tool Call Parsing
             if message.content:
                 match = re.search(r'\{\s*"tool_call":\s*"(?P<name>\w+)",\s*"arguments":\s*(?P<args>\{.*?\})\s*\}', message.content, re.DOTALL)
                 if match:
@@ -471,10 +613,21 @@ class Chat:
         if parsed_response is None:
             return None
 
+        # Ensure parsed_response is a list if we are expecting a list of facts
+        if not isinstance(parsed_response, list):
+            user_prompt = "Error: Your response must be a JSON LIST of objects, e.g. [{\"query\": \"...\", \"output\": [...], \"conclusion\": \"...\"}]. Please reformat."
+            self.add_user_msg(user_prompt)
+            return None
+
         if not self.validate:
             return parsed_response
 
         for fact in self.fact_list_from_output(parsed_response):
+            if not isinstance(fact, dict):
+                user_prompt = f"Error: The fact '{fact}' is not an object. Each item in the list must be an object with 'query', 'output', and 'conclusion' keys."
+                self.add_user_msg(user_prompt)
+                return None # Trigger retry
+
             if self.validate_fact(fact) is False:
                 return None
 
@@ -484,13 +637,13 @@ def create_chat(sys_prompt: str, user_prompt, breakpoint_on_failure: bool = Fals
     """Create a Chat instance. model_backend overrides the env variable if provided."""
     backend = model_backend if model_backend is not None else _model_backend
 
-    if backend in ["openai", "huggingface", "ollama"]:
+    if backend in ["openai", "huggingface", "transformers", "ollama", "puter"]:
         messages = []  # These use _openai_messages
         chat = Chat(messages=messages, breakpoint_on_failure=breakpoint_on_failure,
                      fact_list_from_output=fact_list_from_output, model_backend=backend, model_name=model_name, validate=validate)
         
         effective_sys_prompt = sys_prompt
-        if backend in ["huggingface", "ollama"]:
+        if backend in ["huggingface", "transformers", "ollama", "puter"]:
             effective_sys_prompt += "\n\nNOTE: If native tool calling is not supported, you can manually call tools by outputting a JSON block like THIS (and nothing else in that message):\n{\"tool_call\": \"sql_query\", \"arguments\": {\"query\": \"SELECT ...\"}}\nAvailable tools: sql_query, get_schema."
             
         # Set system prompt in OpenAI format

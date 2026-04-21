@@ -12,11 +12,11 @@ load_dotenv()
 OUTLINE = "outlines/outline.md"
 
 HF_MODELS = [
-    "meta-llama/Meta-Llama-3-8B-Instruct",
-    "meta-llama/Meta-Llama-3-70B-Instruct",
-    "mistralai/Mistral-7B-Instruct-v0.3",
-    "google/gemma-2-2b-it",
-    "google/gemma-3-12b-it"
+    "Qwen/Qwen3-30B-A3B-Instruct",
+    "meta-llama/Llama-3.1-8B-Instruct",
+    "meta-llama/Llama-3.2-3B-Instruct",
+    "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B",
+    "deepseek-ai/DeepSeek-V3.2"
 ]
 
 def run():
@@ -57,7 +57,7 @@ def run():
                     result = generate_report(
                         outline_path=OUTLINE,
                         db_path=db_path,
-                        model_backend="huggingface",
+                        model_backend="transformers",
                         model_name=model,
                         validate=validate
                     )

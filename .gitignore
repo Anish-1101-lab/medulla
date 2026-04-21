@@ -90,3 +90,7 @@ coverage/
 
 # Optional REPL history
 .node_repl_history 
+
+# Python Virtual Environment
+venv/
+requirements_no_darshan.txt

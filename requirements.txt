@@ -12,3 +12,6 @@ pydarshan
 seaborn
 numpy
 mrkdwn-analysis
+transformers
+torch
+accelerate

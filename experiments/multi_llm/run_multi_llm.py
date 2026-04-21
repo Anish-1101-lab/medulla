@@ -61,6 +61,10 @@ MODEL_CONFIGS = {
         "model_backend": "ollama",
         "model_name": "llama3.2",
     },
+    "ollama-gemma4": {
+        "model_backend": "ollama",
+        "model_name": "gemma4:31b-cloud",
+    },
 }
 
 

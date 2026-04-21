@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Medulla Trace Ablation - Puter Edition</title>
+    <script src="https://js.puter.com/v2/"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --container-bg: #1e293b;
+            --primary: #38bdf8;
+            --text: #f1f5f9;
+            --success: #10b981;
+            --error: #ef4444;
+            --warning: #f59e0b;
+        }
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            height: 100vh;
+        }
+        #sidebar {
+            width: 300px;
+            background: #111827;
+            padding: 1.5rem;
+            border-right: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+        }
+        #main {
+            flex: 1;
+            padding: 2rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .trace-item {
+            padding: 0.75rem;
+            margin-bottom: 0.5rem;
+            background: #1f2937;
+            border-radius: 6px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            display: flex;
+            justify-content: space-between;
+        }
+        .trace-item.active {
+            border-color: var(--primary);
+            background: #374151;
+        }
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #4b5563;
+            margin-top: 4px;
+        }
+        .status-done { background: var(--success); }
+        .status-running { background: var(--primary); animation: pulse 1s infinite; }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        #log {
+            flex: 1;
+            background: #000;
+            border-radius: 8px;
+            padding: 1rem;
+            font-family: 'Fira Code', 'Courier New', monospace;
+            font-size: 0.9rem;
+            overflow-y: auto;
+            margin-top: 1rem;
+            border: 1px solid #334155;
+            white-space: pre-wrap;
+        }
+
+        .controls {
+            margin-bottom: 1.5rem;
+            display: flex;
+            gap: 1rem;
+        }
+        button {
+            padding: 0.75rem 1.25rem;
+            border-radius: 6px;
+            border: none;
+            background: var(--primary);
+            color: #0f172a;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button:disabled {
+            background: #475569;
+            cursor: not_allowed;
+        }
+        #progress-bar {
+            height: 4px;
+            background: #334155;
+            border-radius: 2px;
+            margin-bottom: 1rem;
+            overflow: hidden;
+        }
+        #progress-inner {
+            height: 100%;
+            background: var(--primary);
+            width: 0%;
+            transition: width 0.3s;
+        }
+    </style>
+</head>
+<body>
+    <div id="sidebar">
+        <h2 style="color: var(--primary); margin-top: 0;">Medulla Puter</h2>
+        <div id="trace-list"></div>
+        <div style="margin-top: auto;">
+            <p style="font-size: 0.8rem; opacity: 0.7;">Status: <span id="bridge-status">Connecting to bridge...</span></p>
+        </div>
+    </div>
+    <div id="main">
+        <div class="controls">
+            <button id="run-all-btn">Run Ablation (All Traces)</button>
+            <button id="clear-btn" style="background: transparent; border: 1px solid #334155; color: var(--text);">Clear Logs</button>
+            <div style="display: flex; align-items: center; margin-left: auto;">
+                <label style="margin-right: 0.5rem;"><input type="checkbox" id="validation-check" checked> Validation Loop</label>
+            </div>
+        </div>
+        
+        <div id="progress-bar"><div id="progress-inner"></div></div>
+        
+        <div id="current-task">Waiting for start...</div>
+        <div id="log"></div>
+    </div>
+
+    <script>
+        const BRIDGE_URL = 'http://localhost:5005';
+        const MODEL = 'gpt-5.4-nano';
+        
+        const logEl = document.getElementById('log');
+        const traceListEl = document.getElementById('trace-list');
+        const bridgeStatusEl = document.getElementById('bridge-status');
+        const runAllBtn = document.getElementById('run-all-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const progressInner = document.getElementById('progress-inner');
+        const currentTaskEl = document.getElementById('current-task');
+        
+        let traces = [];
+        let running = false;
+
+        async function api(path, method = 'GET', body = null) {
+            const options = {
+                method,
+                headers: { 'Content-Type': 'application/json' }
+            };
+            if (body) options.body = JSON.stringify(body);
+            const res = await fetch(`${BRIDGE_URL}${path}`, options);
+            return res.json();
+        }
+
+        function log(msg, color = 'white') {
+            const span = document.createElement('span');
+            span.style.color = color;
+            span.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+            logEl.appendChild(span);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        async function init() {
+            try {
+                const data = await api('/traces');
+                traces = data.traces;
+                renderTraces();
+                bridgeStatusEl.textContent = 'Bridge Connected';
+                bridgeStatusEl.style.color = '#10b981';
+                log(`Found ${traces.length} traces.`);
+            } catch (err) {
+                log(`Error connecting to bridge: ${err.message}`, '#ef4444');
+                bridgeStatusEl.textContent = 'Bridge Offline';
+                bridgeStatusEl.style.color = '#ef4444';
+            }
+        }
+
+        function renderTraces() {
+            traceListEl.innerHTML = traces.map(t => `
+                <div class="trace-item" id="trace-${t}">
+                    <span>${t}</span>
+                    <div class="status-dot"></div>
+                </div>
+            `).join('');
+        }
+
+        async function runAblation(traceName, validate) {
+            log(`Starting ablation for ${traceName} (validate=${validate})...`, '#38bdf8');
+            updateTraceStatus(traceName, 'running');
+            
+            try {
+                // 1. Get Context
+                const context = await api(`/trace/${traceName}/context`);
+                log(`  Loaded context metadata.`);
+
+                // 2. Prepare Prompt
+                const sysPrompt = `You are a Medulla HPC Expert. Analyze the trace: ${traceName}.
+Header: Ranks=${context.header.ranks}, Runtime=${context.header.runtime_seconds}s.
+Available Tables and Descriptions:
+${context.tables}
+
+Focus on identifying I/O bottlenecks. Return analysis as a JSON list of facts: [{"query": "...", "conclusion": "..."}]`;
+
+                log(`  Calling Puter GPT-5.4-nano (Report Gen)...`);
+                let responseText = await puter.ai.chat(sysPrompt, { model: MODEL });
+                log(`  Received report.`);
+
+                let facts = [];
+                try {
+                    // Simple regex extract JSON
+                    const jsonMatch = responseText.match(/\[.*\]/s);
+                    facts = JSON.parse(jsonMatch ? jsonMatch[0] : responseText);
+                } catch (e) {
+                    log(`  Error parsing facts: ${e.message}`, '#f59e0b');
+                    facts = [];
+                }
+
+                const finalFacts = [];
+                let correctionCount = 0;
+
+                // 3. Validation Loop
+                if (validate && facts.length > 0) {
+                    log(`  Entering Validation Loop for ${facts.length} facts...`);
+                    for (let fact of facts) {
+                        if (!fact.query) continue;
+                        
+                        log(`    Validating: ${fact.query}`);
+                        const queryResult = await api('/sql', 'POST', { trace_name: traceName, query: fact.query });
+                        
+                        if (queryResult.error) {
+                            log(`    Query failed. Asking ${MODEL} to correct...`, '#f59e0b');
+                            const fixPrompt = `The query "${fact.query}" failed with error: ${queryResult.error}. Rewrite the query for SQLite.`;
+                            const fixResponse = await puter.ai.chat(fixPrompt, { model: MODEL });
+                            // Simple retry logic...
+                            correctionCount++;
+                        } else {
+                            log(`    Query success: ${queryResult.output ? queryResult.output.length : 0} rows.`);
+                            fact.output = queryResult.output;
+                            finalFacts.push(fact);
+                        }
+                    }
+                } else {
+                    finalFacts.push(...facts);
+                }
+
+                // 4. Save results
+                const result = {
+                    trace_name: traceName,
+                    facts: finalFacts,
+                    correction_count: correctionCount,
+                    total_facts: facts.length,
+                    validate: validate
+                };
+
+                const condition = validate ? 'puter_with_validation' : 'puter_without_validation';
+                await api('/save_result', 'POST', {
+                    trace_name: traceName,
+                    condition: condition,
+                    result: result
+                });
+
+                log(`  Saved results to experiments/ablation/results/${condition}/${traceName}.json`, '#10b981');
+                updateTraceStatus(traceName, 'done');
+                return true;
+
+            } catch (err) {
+                log(`  Error in ablation: ${err.message}`, '#ef4444');
+                updateTraceStatus(traceName, 'error');
+                return false;
+            }
+        }
+
+        function updateTraceStatus(name, status) {
+            const item = document.getElementById(`trace-${name}`);
+            const dot = item.querySelector('.status-dot');
+            dot.className = 'status-dot';
+            if (status === 'done') dot.classList.add('status-done');
+            if (status === 'running') dot.classList.add('status-running');
+            if (status === 'error') dot.style.backgroundColor = '#ef4444';
+        }
+
+        runAllBtn.addEventListener('click', async () => {
+            if (running) return;
+            running = true;
+            runAllBtn.disabled = true;
+            const validate = document.getElementById('validation-check').checked;
+            
+            log(`=== STARTING FULL ABLATION SESSION ===`, '#38bdf8');
+            
+            let count = 0;
+            for (let name of traces) {
+                currentTaskEl.textContent = `Processing ${name}...`;
+                const success = await runAblation(name, validate);
+                count++;
+                progressInner.style.width = `${(count / traces.length) * 100}%`;
+            }
+            
+            log(`=== ABLATION SESSION COMPLETE ===`, '#10b981');
+            currentTaskEl.textContent = 'All tasks complete.';
+            running = false;
+            runAllBtn.disabled = false;
+        });
+
+        clearBtn.addEventListener('click', () => {
+            logEl.innerHTML = '';
+        });
+
+        init();
+    </script>
+</body>
+</html>
